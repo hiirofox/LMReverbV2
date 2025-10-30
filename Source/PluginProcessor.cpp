@@ -184,7 +184,7 @@ void LModelAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
 	//reverb.SetMix(wet);
 
 	//reverb.SetPreDelay(predelay);
-	//reverb.SetModRateDeep(modrate, moddeep);
+	reverb.SetModRateDeep(modrate, moddeep);
 
 	reverb.ProcessBlock(recbufl, recbufr, wavbufl, wavbufr, numSamples);
 }
