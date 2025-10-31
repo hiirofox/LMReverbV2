@@ -27,14 +27,17 @@ LModelAudioProcessorEditor::LModelAudioProcessorEditor(LModelAudioProcessor& p)
 	//setConstrainer(&constrainer);  // 绑定窗口的宽高限制
 
 	K_Fb.setText("Time", "s");
-	K_Fb.ParamLink(audioProcessor.GetParams(), "fb");
+	K_Fb.ParamLink(audioProcessor.GetParams(), "decay");
 	addAndMakeVisible(K_Fb);
 	K_Room.setText("Room", "%");
 	K_Room.ParamLink(audioProcessor.GetParams(), "room");
 	addAndMakeVisible(K_Room);
-	K_Diff.setText("Diffusion");
+	K_Diff.setText("Late");
 	K_Diff.ParamLink(audioProcessor.GetParams(), "diff");
 	addAndMakeVisible(K_Diff);
+	K_DiffEarly.setText("Early");
+	K_DiffEarly.ParamLink(audioProcessor.GetParams(), "diffearly");
+	addAndMakeVisible(K_DiffEarly);
 	K_LP.setText("LP-FB");
 	K_LP.ParamLink(audioProcessor.GetParams(), "lpfb");
 	addAndMakeVisible(K_LP);
@@ -42,14 +45,14 @@ LModelAudioProcessorEditor::LModelAudioProcessorEditor(LModelAudioProcessor& p)
 	K_LPOut.ParamLink(audioProcessor.GetParams(), "lpout");
 	addAndMakeVisible(K_LPOut);
 	K_Cross.setText("Wide");
-	K_Cross.ParamLink(audioProcessor.GetParams(), "cross");
+	K_Cross.ParamLink(audioProcessor.GetParams(), "wide");
 	addAndMakeVisible(K_Cross);
-	K_Dry.setText("Dry");
-	K_Dry.ParamLink(audioProcessor.GetParams(), "dry");
-	addAndMakeVisible(K_Dry);
-	K_Wet.setText("Wet");
-	K_Wet.ParamLink(audioProcessor.GetParams(), "wet");
-	addAndMakeVisible(K_Wet);
+	K_Attack.setText("Attack");
+	K_Attack.ParamLink(audioProcessor.GetParams(), "attack");
+	addAndMakeVisible(K_Attack);
+	K_Mix.setText("Mix");
+	K_Mix.ParamLink(audioProcessor.GetParams(), "mix");
+	addAndMakeVisible(K_Mix);
 
 	K_PreDelay.setText("PreDelay", "ms");
 	K_PreDelay.ParamLink(audioProcessor.GetParams(), "predelay");
@@ -77,17 +80,6 @@ LModelAudioProcessorEditor::LModelAudioProcessorEditor(LModelAudioProcessor& p)
 	K_MRate.SetDescription("调制房间特性的速率");
 	K_MDeep.SetDescription("调制房间特性的深度");
 	*/
-	K_Fb.SetDescription("Feedback: Controls the amount of feedback in the reverb, longer tail with higher values.");
-	K_Room.SetDescription("Room Size: Adjusts the size of the reverb room, larger values create a wider tail.");
-	K_Diff.SetDescription("Diffusion: Controls the diffusion of the reverb.");
-	K_LP.SetDescription("LP Feedback: Low-pass filter for the feedback loop.");
-	K_LPOut.SetDescription("LP Output: Low-pass filter for the reverb output.");
-	K_Cross.SetDescription("Pan Width: Adjusts the stereo width of the reverb.");
-	K_Dry.SetDescription("Dry Level: Controls the volume of the dry signal.");
-	K_Wet.SetDescription("Wet Level: Controls the volume of the wet signal.");
-	K_PreDelay.SetDescription("Pre-Delay: Delay before the reverb starts.");
-	K_MRate.SetDescription("Modulation Rate: Controls the rate of modulation for the room characteristics.");
-	K_MDeep.SetDescription("Modulation Depth: Controls the depth of modulation for the room characteristics.");
 
 	startTimerHz(30);
 }
@@ -116,32 +108,20 @@ void LModelAudioProcessorEditor::resized()
 	int x = bound.getX(), y = bound.getY(), w = bound.getWidth(), h = bound.getHeight();
 	auto convXY = juce::Rectangle<int>::leftTopRightBottom;
 
-	//preset.setBounds(32, 32, 240, h - 64);
-	/*
-	K_Fb.setBounds(48 + 256 + 64 * 0, 32 + 64 * 0, 64, 64);
-	K_Room.setBounds(48 + 256 + 64 * 1, 32 + 64 * 0, 64, 64);
-	K_Diff.setBounds(48 + 256 + 64 * 2, 32 + 64 * 0, 64, 64);
-	K_LP.setBounds(48 + 256 + 64 * 3, 32 + 64 * 0, 64, 64);
-	K_LPOut.setBounds(48 + 256 + 64 * 4, 32 + 64 * 0, 64, 64);
-	K_Cross.setBounds(48 + 256 + 64 * 5, 32 + 64 * 0, 64, 64);
-	K_Dry.setBounds(48 + 256 + 64 * 6, 32 + 64 * 0, 64, 64);
-	K_Wet.setBounds(48 + 256 + 64 * 7, 32 + 64 * 0, 64, 64);
-
-	K_PreDelay.setBounds(48 + 256 + 64 * 0, 32 + 64 * 1, 64, 64);
-	K_MRate.setBounds(48 + 256 + 64 * 1, 32 + 64 * 1, 64, 64);
-	K_MDeep.setBounds(48 + 256 + 64 * 2, 32 + 64 * 1, 64, 64);*/
 	K_Fb.setBounds(32 + 64 * 0, 32 + 64 * 0, 64, 64);
-	K_Room.setBounds(32 + 64 * 1, 32 + 64 * 0, 64, 64);
-	K_Diff.setBounds(32 + 64 * 2, 32 + 64 * 0, 64, 64);
-	K_LP.setBounds(32 + 64 * 3, 32 + 64 * 0, 64, 64);
-	K_LPOut.setBounds(32 + 64 * 4, 32 + 64 * 0, 64, 64);
-	K_Cross.setBounds(32 + 64 * 5, 32 + 64 * 0, 64, 64);
-	K_Dry.setBounds(32 + 64 * 6, 32 + 64 * 0, 64, 64);
-	K_Wet.setBounds(32 + 64 * 7, 32 + 64 * 0, 64, 64);
-
 	K_PreDelay.setBounds(32 + 64 * 0, 32 + 64 * 1, 64, 64);
-	K_MRate.setBounds(32 + 64 * 1, 32 + 64 * 1, 64, 64);
-	K_MDeep.setBounds(32 + 64 * 2, 32 + 64 * 1, 64, 64);
+	K_Room.setBounds(32 + 64 * 1, 32 + 64 * 0, 64, 64);
+	K_Attack.setBounds(32 + 64 * 1, 32 + 64 * 1, 64, 64);
+	K_DiffEarly.setBounds(32 + 64 * 2, 32 + 64 * 0, 64, 64);
+	K_Diff.setBounds(32 + 64 * 2, 32 + 64 * 1, 64, 64);
+	K_MRate.setBounds(32 + 64 * 3, 32 + 64 * 0, 64, 64);
+	K_MDeep.setBounds(32 + 64 * 3, 32 + 64 * 1, 64, 64);
+
+	//K_LP.setBounds(32 + 64 * 3, 32 + 64 * 0, 64, 64);
+	//K_LPOut.setBounds(32 + 64 * 4, 32 + 64 * 0, 64, 64);
+	K_Cross.setBounds(32 + 64 * 4, 32 + 64 * 0, 64, 64);
+	K_Mix.setBounds(32 + 64 * 4, 32 + 64 * 1, 64, 64);
+
 }
 
 void LModelAudioProcessorEditor::timerCallback()

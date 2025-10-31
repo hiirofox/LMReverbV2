@@ -33,19 +33,19 @@ private:
 
 	LMKnob K_Fb;
 	LMKnob K_Room;
-	LMKnob K_Diff;
+	LMKnob K_Diff, K_DiffEarly;
 	LMKnob K_LP;
 	LMKnob K_LPOut;
 	LMKnob K_Cross;
-	LMKnob K_Dry;
-	LMKnob K_Wet;
+	LMKnob K_Attack;
+	LMKnob K_Mix;
 
 	LMKnob K_PreDelay;
 	LMKnob K_MRate;
 	LMKnob K_MDeep;
 
 	PresetLoader preset;
-	
+
 	juce::ComponentBoundsConstrainer constrainer;  // ÓÃÓÚÉèÖÃ¿í¸ß±ÈÀý
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LModelAudioProcessorEditor)
 };

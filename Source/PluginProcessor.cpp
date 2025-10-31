@@ -31,18 +31,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout LModelAudioProcessor::create
 {
 	juce::AudioProcessorValueTreeState::ParameterLayout layout;
 
-	layout.add(std::make_unique<juce::AudioParameterFloat>("fb", "fb", 0, 1, 0.5));
-	layout.add(std::make_unique<juce::AudioParameterFloat>("room", "room", 0, 1, 0.65));
-	layout.add(std::make_unique<juce::AudioParameterFloat>("diff", "diff", -1, 1, 0));
+	layout.add(std::make_unique<juce::AudioParameterFloat>("decay", "decay", 0, 40, 15));
+	layout.add(std::make_unique<juce::AudioParameterFloat>("room", "room", 0, 100, 65));
+	layout.add(std::make_unique<juce::AudioParameterFloat>("diffearly", "diffearly", 0, 1, 0.65));
+	layout.add(std::make_unique<juce::AudioParameterFloat>("diff", "diff", 0, 1, 0.65));
 	layout.add(std::make_unique<juce::AudioParameterFloat>("lpfb", "lpfb", 0, 1, 1));
 	layout.add(std::make_unique<juce::AudioParameterFloat>("lpout", "lpout", 0, 1, 1));
-	layout.add(std::make_unique<juce::AudioParameterFloat>("cross", "cross", 0, 1, 0.25));
-	layout.add(std::make_unique<juce::AudioParameterFloat>("dry", "dry", 0, 1, 1.0f));
-	layout.add(std::make_unique<juce::AudioParameterFloat>("wet", "wet", 0, 1, 0.25f));
+	layout.add(std::make_unique<juce::AudioParameterFloat>("wide", "wide", 0, 1, 1));
+	layout.add(std::make_unique<juce::AudioParameterFloat>("attack", "attack", 0, 1, 0));
+	layout.add(std::make_unique<juce::AudioParameterFloat>("mix", "mix", 0, 1, 0.25f));
 
 	layout.add(std::make_unique<juce::AudioParameterFloat>("predelay", "predelay", 0, 1000, 0));
 	layout.add(std::make_unique<juce::AudioParameterFloat>("modrate", "modrate", 0, 10, 5));
-	layout.add(std::make_unique<juce::AudioParameterFloat>("moddeep", "moddeep", 0, 100, 50));
+	layout.add(std::make_unique<juce::AudioParameterFloat>("moddeep", "moddeep", 0, 100, 8));
 
 	return layout;
 }
@@ -163,27 +164,28 @@ void LModelAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
 
 	float SampleRate = getSampleRate();
 
-	float fb = *Params.getRawParameterValue("fb");
+	float decay = *Params.getRawParameterValue("decay");
 	float room = *Params.getRawParameterValue("room");
 	float diff = *Params.getRawParameterValue("diff");
+	float diffearly = *Params.getRawParameterValue("diffearly");
 	float lpfb = *Params.getRawParameterValue("lpfb");
 	float lpout = *Params.getRawParameterValue("lpout");
-	float cross = *Params.getRawParameterValue("cross");
-	float dry = *Params.getRawParameterValue("dry");
-	float wet = *Params.getRawParameterValue("wet");
+	float wide = *Params.getRawParameterValue("wide");
+	float attack = *Params.getRawParameterValue("attack");
+	float mix = *Params.getRawParameterValue("mix");
 	float predelay = *Params.getRawParameterValue("predelay");
 	float modrate = *Params.getRawParameterValue("modrate");
 	float moddeep = *Params.getRawParameterValue("moddeep");
 
-	reverb.SetSampleRate(SampleRate);
-	reverb.SetDecayTime(fb);
-	reverb.SetRoomSize(room);
-	reverb.SetDiffusion(diff, diff);
-	//reverb.SetLowPass(lpfb, lpout);
-	//reverb.SetWide(cross);//wide
-	//reverb.SetMix(wet);
+	reverb.SetFeedback(decay);
+	reverb.SetRoom(room);
+	reverb.SetDiffusion(diffearly,diff);
+	reverb.SetLowPass(lpfb, lpout);
+	reverb.SetCross(wide);
+	reverb.SetAttack(attack);
+	reverb.SetMix(mix);
 
-	//reverb.SetPreDelay(predelay);
+	reverb.SetPreDelay(predelay);
 	reverb.SetModRateDeep(modrate, moddeep);
 
 	reverb.ProcessBlock(recbufl, recbufr, wavbufl, wavbufr, numSamples);

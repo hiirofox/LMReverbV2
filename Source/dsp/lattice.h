@@ -3,10 +3,9 @@
 #define _USE_MATH_DEFINES
 #include <math.h>
 
+template<int MaxDelayLen>
 class DelayLine
 {
-public:
-	constexpr static int MaxDelayLen = 65536;
 private:
 	float dat[MaxDelayLen] = { 0 };
 	float out = 0;
@@ -26,11 +25,15 @@ public:
 	{
 		updateTime = t;
 	}
-	inline float Get()
+	int GetMaxDelay()
+	{
+		return MaxDelayLen;
+	}
+	inline float ReadSample()
 	{
 		return out;
 	}
-	inline void Set(float val)
+	inline void WriteSample(float val, int delay)
 	{
 		dat[pos] = val;
 
@@ -43,179 +46,284 @@ public:
 			gradient -= 1.0;
 			time1 = time2;
 			time2 = updateTime;
+			updateTime = delay;
 		}
 
 		pos = (pos + 1) % MaxDelayLen;
 	}
 };
 
-
-template <typename Inner>
-class LatticeDelay :public DelayLine
+template<int MaxDelayLen>
+class DelayAPF :public DelayLine<MaxDelayLen>
 {
 private:
-	Inner& inner;
-	float& diff;
-	float& decay;
+	float out = 0;
 public:
-	LatticeDelay(Inner& inner, float& diff, float& decay) :inner(inner), diff(diff), decay(decay)
+	DelayAPF() :DelayLine<MaxDelayLen>()
 	{
 	}
-	inline float ProcessSample(float x)
+	inline float ReadSample()
 	{
-		float a = inner.ProcessSample(Get()) * decay;
-		float b = x - a * diff;
-		Set(b);
-		return a + b * diff;
+		return out;
+	}
+	inline void WriteSample(float in, float a, int delay)
+	{
+		out = DelayLine::ReadSample();
+		in += out * a; // APF feedback
+		out -= in * a; // APF output
+		DelayLine::WriteSample(in, delay);
 	}
 };
 
-class Kernel
+class ReverbSVF
 {
-public:inline float ProcessSample(float x) { return x; }
+private:
+	float f, q_inv;
+	float hp = 0, bp = 0, lp = 0;
+public:
+	ReverbSVF()
+	{
+		f = 0.0f;
+	}
+	void SetFilterParam(float ctof)
+	{
+		f = ctof;
+		q_inv = 1.0 / 0.707;
+	}
+
+	inline void ProcessIn(float in)
+	{
+		hp = in - q_inv * bp - lp;
+		bp += hp * f;
+		lp += bp * f;
+	}
+	inline float GetLP() const { return lp; }
+	inline float GetHP() const { return hp; }
+};
+
+class ReverbAPF
+{
+private:
+	constexpr static int MaxAPFNum = 1;
+	float z1[MaxAPFNum] = { 0 };
+	float z2[MaxAPFNum] = { 0 };
+public:
+	void Reset()
+	{
+		for (int i = 0; i < MaxAPFNum; ++i)
+		{
+			z1[i] = 0;
+			z2[i] = 0;
+		}
+	}
+	inline float Process(float in, float a)
+	{
+		for (int i = 0; i < MaxAPFNum; ++i)
+		{
+			in += z2[i] * a;
+			float out = z2[i] - in * a;
+			z2[i] = z1[i];
+			z1[i] = in;
+			in = out;
+		}
+		return in;
+	}
 };
 
 class LMReverbV2
 {
 private:
-	constexpr static int NumStages = 8;
+	constexpr static int NumStages = 6; // Number of stages in the lattice filter
+	constexpr static int MaxReverbDelay = 5220; // Maximum delay length for the reverb
+	constexpr static int MaxPreDelay = 48000; // Maximum pre-delay length
 
-	inline float RandNormal1() { return (float)(rand() % 10000) / 10000.0; }
-	inline float Limit(float x, float minv, float maxv)
+	DelayAPF<MaxReverbDelay> delayLines[NumStages]; // Delay lines for each stage
+	DelayLine<MaxPreDelay> predelayl, predelayr; // Pre-delay lines for left and right channels
+
+	//ReverbSVF lpfbl, lpfbr;
+	//ReverbSVF lpoutl, lpoutr;
+
+	float feedback, room, diffEarly, diffusion, cross, dry, wet, attack;
+
+	int preDelay = 1;
+	int delaytimes[NumStages]; // Delay times for each stage, can be set externally
+
+	void UpdataRoom()
 	{
-		if (x < minv) return minv;
-		if (x > maxv) return maxv;
-		return x;
-	}
-
-
-	Kernel kernel;
-	LatticeDelay<decltype(kernel) > stage7l{ kernel, diffusions[7], decay };
-	LatticeDelay<decltype(stage7l)> stage6l{ stage7l, diffusions[6], decay };
-	LatticeDelay<decltype(stage6l)> stage5l{ stage6l, diffusions[5], decay };
-	LatticeDelay<decltype(kernel)> stage4l{ kernel, diffusions[4], decay };
-	LatticeDelay<decltype(stage4l)> stage3l{ stage4l, diffusions[3], decay };
-	LatticeDelay<decltype(stage3l)> stage2l{ stage3l, diffusions[2], decay };
-	LatticeDelay<decltype(stage2l)> stage1l{ stage2l, diffusions[1], decay };
-	LatticeDelay<decltype(stage1l)> stage0l{ stage1l, diffusions[0], decay };
-
-	LatticeDelay<decltype(kernel) > stage7r{ kernel, diffusions[7], decay };
-	LatticeDelay<decltype(stage7r)> stage6r{ stage7r, diffusions[6], decay };
-	LatticeDelay<decltype(stage6r)> stage5r{ stage6r, diffusions[5], decay };
-	LatticeDelay<decltype(kernel)> stage4r{ kernel, diffusions[4], decay };
-	LatticeDelay<decltype(stage4r)> stage3r{ stage4r, diffusions[3], decay };
-	LatticeDelay<decltype(stage3r)> stage2r{ stage3r, diffusions[2], decay };
-	LatticeDelay<decltype(stage2r)> stage1r{ stage2r, diffusions[1], decay };
-	LatticeDelay<decltype(stage1r)> stage0r{ stage1r, diffusions[0], decay };
-
-	std::vector<DelayLine*> stagesl = { &stage0l, &stage1l, &stage2l, &stage3l, &stage4l, &stage5l, &stage6l, &stage7l };
-	std::vector<DelayLine*> stagesr = { &stage0r, &stage1r, &stage2r, &stage3r, &stage4r, &stage5r, &stage6r, &stage7r };
-
-	float fbl = 0, fbr = 0;
-
-	float modRate = 0, modDeep = 0;
-	float modPhase = 0;
-	void SetDelayTimes()
-	{
-		for (int i = 0; i < NumStages; ++i)
+		srand(27182818);
+		for (int i = 0; i < NumStages / 2; i++)
 		{
-			stagesl[i]->SetDelayTime(timesl[i] * roomSize + randTimesl[i]);
-			stagesr[i]->SetDelayTime(timesr[i] * roomSize + randTimesr[i]);
+			float randv1 = (float)((rand() * rand()) % 100000) / 100000.0;
+			float randv2 = (float)((rand() * rand()) % 100000) / 100000.0;
+			//float randv = (float)i / (NumStages / 2);
+			//float v = 1.0 * 0.45 + randv * 0.55;
+			float v1 = 1.0 * 0.7 + randv1 * 0.3;
+			float v2 = 1.0 * 0.7 + randv2 * 0.3;
+			//float v = 1.0 * 0.5 + randv * 0.5;
+			//float v = 1.0 * 0.3 + randv * 0.7;
+
+			v1 = v1 * room * MaxReverbDelay;
+			v2 = v2 * room * MaxReverbDelay;
+			delaytimes[i] = v1;//l
+			delaytimes[i + NumStages / 2] = v2;//r
 		}
 	}
+	float toStates[NumStages] = { 0.0f };
+	inline float LatticeTo(float to, int i)
+	{
+		float out = delayLines[i].ReadSample();
+		return toStates[i] = to + out * diffusion;
+	}
+	inline float LatticeFrom(float& from, int i)
+	{
+		float out = delayLines[i].ReadSample();
+		//delayLines[i].WriteSample(from * feedback, modv[i], delaytimes[i]);
+		delayLines[i].WriteSample(from * feedback, diffEarly, delaytimes[i] * (modv[i] + 1.0));
+		return out - toStates[i] * diffusion;
+	}
 
-	float GetTotalOutL() { return stage0l.Get() + stage1l.Get() + stage2l.Get() + stage3l.Get() + stage4l.Get() + stage5l.Get() + stage6l.Get() + stage7l.Get(); }
-	float GetTotalOutR() { return stage0r.Get() + stage1r.Get() + stage2r.Get() + stage3r.Get() + stage4r.Get() + stage5r.Get() + stage6r.Get() + stage7r.Get(); }
-	DelayLine minidelayl, minidelayr;
+	float fbvl = 0, fbvr = 0;
+	const int tapL1 = NumStages * 1 / 4;//抽头L
+	const int tapR1 = NumStages * 3 / 4;//抽头R
 
-	float sampleRate = 48000;
+	float modv[NumStages] = { 0 }, modt[NumStages] = { 0 };
+	float modRateVector[NumStages] = { 0.0f }; // Modulation vector for each stage
+	float modrate = 1.0 / 48000.0, moddeep = 0.5;
 
-	float roomSize = sampleRate / 2.0;
-	float timesl[NumStages] = { 0 };
-	float timesr[NumStages] = { 0 };
-	float randTimesl[NumStages] = { 0 };
-	float randTimesr[NumStages] = { 0 };
-
-	float decay = 0.5f;
-	float diffEarly = 0.5f, diffLate = 0.5f;
-	float diffusions[NumStages] = { 0 };
-
+	constexpr static int CostableSize = 2048;
+	float costable[CostableSize] = { 0 };
 public:
 	LMReverbV2()
+		: feedback(0), room(0.5), diffusion(0), dry(0.5f), wet(0.5f)
 	{
-		SetRoomSize(sampleRate / 2.0);
-		minidelayl.SetDelayTime(476 * 6);
-		minidelayr.SetDelayTime(523 * 6);
+		UpdataRoom();
+		for (int i = 0; i < NumStages; i++)
+		{
+			float v = (float)((rand() * rand()) % 10000) / 10000.0 * (rand() % 2 ? 1 : -1);
+			modRateVector[i] = 0.5 + v * 0.5;
+		}
+		/*
+		for (int i = 0; i < NumStages; i++)
+		{
+			delayLines[i].Reset();
+		}*/
 
-		float len = sampleRate / 8;
-		srand(11111);
-		for (int i = 0; i < NumStages / 4; ++i)//early reflections
+		for (int i = 0; i < CostableSize; i++)
 		{
-			timesl[i] = Limit((float)(i + 1) / NumStages / 1.0 * len, 10, DelayLine::MaxDelayLen);
-			timesr[i] = Limit(timesl[i] + (1.0 + RandNormal1()) * 40, 10, DelayLine::MaxDelayLen);
-		}
-		for (int i = NumStages / 4; i < NumStages; ++i)//late reflections
-		{
-			timesl[i] = Limit((float)(i + 1) / NumStages * len, 10, DelayLine::MaxDelayLen);
-			timesr[i] = Limit(timesl[i] + (1.0 + RandNormal1()) * 40, 10, DelayLine::MaxDelayLen);
+			costable[i] = cosf((float)i / CostableSize * 2.0 * M_PI);
 		}
 	}
-	void SetSampleRate(float sr)
+	void SetFeedback(float time)//0 -> 40s
 	{
-		sampleRate = sr;
+		this->feedback = std::powf(0.001f, room / time / 5.0);
 	}
-	void SetRoomSize(float size)
+	void SetLowPass(float lpfb, float lpout)
 	{
-		roomSize = size;
+		/*
+		lpfb = lpfb * lpfb * 0.80;
+		lpout = lpout * lpout * 0.99;
+		lpfbl.SetFilterParam(lpfb);
+		lpfbr.SetFilterParam(lpfb);
+		lpoutl.SetFilterParam(lpout);
+		lpoutr.SetFilterParam(lpout);*/
 	}
-	void SetDecayTime(float time)
+	void SetAttack(float attack) { this->attack = attack; }
+	void SetMix(float wet) { this->dry = 1.0 - wet; this->wet = wet; }
+	//void SetDry(float dry) { this->dry = dry; }
+	//void SetWet(float wet) { this->wet = wet; }
+
+	void SetCross(float cross) { this->cross = (1.0 - cross) * 0.5; }
+	void SetDiffusion(float early, float diffusion) { this->diffEarly = -early * 0.5; this->diffusion = -diffusion * 0.50; }
+	void SetRoom(float room)//0 -> 100%
 	{
-		float x = (expf(-5.0f * time) - expf(-5.0)) / (1.0f - expf(-5.0));
-		decay = 1.0 - x;
-	}
-	void SetDiffusion(float early, float late)
-	{
-		diffEarly = early;
-		diffLate = late;
-		for (int i = 0; i < NumStages / 4; ++i)
+		room /= 100.0;
+		room = (1000.0 + room * 4000.0) / 5000.0;
+		if (this->room != room)
 		{
-			diffusions[i] = diffEarly;
-		}
-		for (int i = NumStages / 4; i < NumStages; ++i)
-		{
-			diffusions[i] = diffLate;
+			this->room = room;
+			UpdataRoom();
 		}
 	}
-	void SetModRateDeep(float rate, float deep)
+	void SetPreDelay(float preDelayTime)//ms
 	{
-		modRate = rate / sampleRate;
-		modDeep = deep * 10.0;
+		float preDelay = preDelayTime * 48.0f; // Convert ms to samples at 48kHz
+		if (preDelay < 1.0f) preDelay = 1.0f;
+		else if (preDelay > predelayl.GetMaxDelay() - 1) preDelay = (float)(predelayl.GetMaxDelay() - 1);
+		if (this->preDelay != (int)preDelay)
+		{
+			this->preDelay = (int)preDelay;
+		}
+	}
+	void SetModRateDeep(float modrate, float moddeep)//modrate:hz , moddeep:100%
+	{
+		this->modrate = modrate / 48000.0;
+		this->moddeep = moddeep / 100.0 * 0.05;
 	}
 	void ProcessBlock(const float* inl, const float* inr, float* outl, float* outr, int numSamples)
 	{
-		SetDelayTimes();
-
+		int halfNumStages = NumStages / 2;
 		for (int i = 0; i < numSamples; ++i)
 		{
-			float vl = inl[i];
-			float vr = inr[i];
-			//minidelayl.Set(fbr);
-			//minidelayr.Set(fbl);
-			float fblv = fbl;
-			float fbrv = fbr;
-			float il = vl + fbrv * decay * 0.75;
-			float ir = vr + fblv * decay * 0.75;
-			fbl = stage0l.ProcessSample(il);
-			fbr = stage0r.ProcessSample(ir);
-			float v2l = fblv;
-			float v2r = fbrv;
+			float vl = inl[i], vr = inr[i];
 
-			float atvl = GetTotalOutL() / NumStages;
-			float atvr = GetTotalOutR() / NumStages;
+			float newfbl = fbvr + vl;
+			float newfbr = fbvl + vr;
 
-			outl[i] = v2l;
-			outr[i] = v2r;
+			float outlv = toStates[tapL1] / 2.0;
+			float outrv = toStates[tapR1] / 2.0;
+			//float outlv = delayLines[tapL1].ReadSample();
+			//float outrv = delayLines[tapR1].ReadSample();
+			float atvl = 0;
+			float atvr = 0;
+			for (int i = 0; i < halfNumStages; i++)
+			{
+				atvl += delayLines[i].DelayLine::ReadSample();
+				atvr += delayLines[i + halfNumStages].DelayLine::ReadSample();
+			}
+			atvl /= halfNumStages;
+			atvr /= halfNumStages;
+			outlv = outlv + (atvl - outlv) * attack;//明天再修
+			outrv = outrv + (atvr - outrv) * attack;
+			outlv *= wet;
+			outrv *= wet;
+
+			predelayl.WriteSample(outlv, preDelay);//pre delay
+			predelayr.WriteSample(outrv, preDelay);
+			outlv = predelayl.ReadSample();
+			outrv = predelayr.ReadSample();
+			//之后可以给outlv和outrv做damp。
+			float outlv2 = outrv * cross + outlv * (1.0 - cross);
+			float outrv2 = outlv * cross + outrv * (1.0 - cross);
+			outl[i] = vl * dry + outlv2;
+			outr[i] = vr * dry + outrv2;
+
+			fbvl = newfbl;//之后可以给newfbl和newfbr做out eq
+			fbvr = newfbr;
+
+			for (int j = 0; j < NumStages; j++)
+			{
+				modv[j] = costable[(int)(modt[j] * (CostableSize - 1))] * moddeep;
+				modt[j] += modrate * modRateVector[j];
+				modt[j] -= (int)modt[j];
+			}
+
+			for (int j = 0; j < NumStages / 2; j++)
+			{
+				fbvl = LatticeTo(fbvl, j);
+			}
+			for (int j = NumStages / 2 - 1; j >= 0; j--)
+			{
+				fbvl = LatticeFrom(fbvl, j);
+			}
+			for (int j = NumStages / 2; j < NumStages; j++)
+			{
+				fbvr = LatticeTo(fbvr, j);
+			}
+			for (int j = NumStages - 1; j >= NumStages / 2; j--)
+			{
+				fbvr = LatticeFrom(fbvr, j);
+			}
+
 		}
 	}
-
 };
